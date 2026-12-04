@@ -2,6 +2,16 @@
 
 一套经过实战验证的方案：用一台公网 VPS 做中转，让手机/平板/任意电脑远程控制一台 Windows 机器。绕开对称 NAT / CGNAT，不依赖厂商中继。
 
+## 方案导航
+
+| 需求 | 推荐方案 | 文档 |
+|---|---|---|
+| 远程办公、配置电脑、轻量操作 | WireGuard + RDP / Windows App | 本文档 |
+| 手机玩电脑游戏、低延迟串流 | WireGuard + Sunshine + Moonlight | [`moonlight-kit/README.md`](moonlight-kit/README.md) |
+
+> RDP 是办公协议，不适合实时游戏。
+> 要玩游戏请直接用 `moonlight-kit/`，不要拿 RDP 硬扛。
+
 ---
 
 ## 一、这套方案解决什么问题
@@ -186,3 +196,4 @@ bash /root/restore.sh <新VPS公网IP>
 | `backup.sh` | 打包全部密钥/配置为 base64 |
 | `restore.sh` | 新 VPS 恢复 + 自动改 Endpoint |
 | `make-qr.html` | 本地把配置转二维码（不上传数据） |
+| `moonlight-kit/` | Sunshine + Moonlight 实时游戏串流工具包 |
