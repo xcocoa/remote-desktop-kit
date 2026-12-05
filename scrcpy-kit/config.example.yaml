@@ -1,0 +1,10 @@
+# Copy to config.yaml and replace the install paths.
+# WS_SCRCPY_CONFIG must point at this file when starting the service.
+runGoogTracker: true
+runApplTracker: false
+server:
+  - secure: true
+    port: 8443
+    options:
+      certPath: D:/ws-scrcpy/certs/cert.pem
+      keyPath: D:/ws-scrcpy/certs/key.pem

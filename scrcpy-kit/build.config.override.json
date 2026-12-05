@@ -1,0 +1,5 @@
+{
+  "SCRCPY_LISTENS_ON_ALL_INTERFACES": false,
+  "USE_QVH_SERVER": false,
+  "INCLUDE_ADB_SHELL": false
+}

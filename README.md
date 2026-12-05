@@ -8,10 +8,12 @@
 |---|---|---|
 | 远程办公、配置电脑、轻量操作 | WireGuard + RDP / Windows App | 本文档 |
 | 手机玩电脑游戏、低延迟串流 | WireGuard + Sunshine + Moonlight | [`moonlight-kit/README.md`](moonlight-kit/README.md) |
+| 只接管某一个模拟器实例（挂机、多开、脚本自动化） | WireGuard + ws-scrcpy | [`scrcpy-kit/README.md`](scrcpy-kit/README.md) |
 | VPS 地域选在国外 / 需要合规代理 | 海外 VPS 地域选择、WireGuard 中转、白名单代理 | [`overseas-vps-proxy.md`](overseas-vps-proxy.md) |
 
 > RDP 是办公协议，不适合实时游戏。
-> 要玩游戏请直接用 `moonlight-kit/`，不要拿 RDP 硬扛。
+> 要玩桌面游戏请直接用 `moonlight-kit/`，不要拿 RDP 硬扛。
+> 只需要控制模拟器某个实例（不抓整个桌面、省带宽）用 `scrcpy-kit/`。
 
 ---
 
@@ -35,6 +37,9 @@
 被控端是 Windows 家庭版？
 ├─ 是 → 没有 RDP 服务端，改用 VNC，或升级到专业版
 └─ 否（专业版/企业版）→ 用 RDP，体验最好
+
+只要接管一个模拟器实例、不想编码整个桌面？
+└─ 用 scrcpy-kit/（HTTPS 网页 + ADB 注入，2-3Mbps 够用）
 ```
 
 ## 三、所需材料
@@ -198,4 +203,5 @@ bash /root/restore.sh <新VPS公网IP>
 | `restore.sh` | 新 VPS 恢复 + 自动改 Endpoint |
 | `make-qr.html` | 本地把配置转二维码（不上传数据） |
 | `moonlight-kit/` | Sunshine + Moonlight 实时游戏串流工具包 |
+| `scrcpy-kit/` | ws-scrcpy 单实例远控工具包（模拟器挂机 / 接管） |
 | `overseas-vps-proxy.md` | 海外 VPS 地域选择、WireGuard 中转与合规代理注意事项 |
