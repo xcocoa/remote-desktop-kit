@@ -390,3 +390,84 @@ powershell -ExecutionPolicy Bypass -File .\check-status.ps1
 - 同一 WiFi 下请务必走局域网直连，不要绕 VPS。
 - Moonlight 单 App 不能同时保留两个入口。
 - Sunshine 升级或重装后，必须重新检查防火墙规则。
+
+---
+
+## 13. 单实例接管（替代 ws-scrcpy 网页端）
+
+网页端（Safari + `https://10.8.0.2:8443/`）每次要选设备、`proxy over adb`、播放器、码率，还要信任自签证书且 Safari 切后台会挂起 WebSocket。改为在 Moonlight 里点一个应用磁贴直接进入某个 MuMu 实例。
+
+### 原理
+
+Sunshine 没有窗口级捕获（`capture=ddx` 用 DXGI Desktop Duplication、`capture=wgc` 用 `CreateForMonitor`，都是整块显示器），`apps.json` 的 `output` 是 stdout 而不是显示器，`output_name` 是全局设置。所以"只传一个模拟器"靠两件事配合：
+
+1. `sunshine.conf` 把唯一的 `\\.\DISPLAY1` 在串流期间降到 `1280x720`（刷新率不变），断开后自动恢复；
+2. `apps.json` 每条磁贴用 `mumu-cli.exe control -v <实例索引>` 把目标实例显示并铺满整块屏，同时隐藏其它实例。
+
+外出仍是 `2000 Kbps / 30fps / H.264`（3Mbps VPS），与 ws-scrcpy 的 2-3Mbps 相当；Moonlight 还可选 HEVC 与硬件解码。
+
+### 配置
+
+`C:\Program Files\Sunshine\config\sunshine.conf`（Web UI 是真相源；直接改文件需要管理员权限并重启 Sunshine）：
+
+```ini
+capture = ddx
+encoder = amdvce
+amd_usage = ultralowlatency
+amd_rc = vbr_latency
+output_name = {912c1281-9c30-5596-8b92-8e7509248dc7}
+dd_configuration_option = ensure_only_display
+dd_resolution_option = manual
+dd_manual_resolution = 1280x720
+dd_refresh_rate_option = disabled
+dd_config_revert_on_disconnect = enabled
+dd_config_revert_delay = 10000
+max_bitrate = 3000
+max_stream_resolution = 1280x720
+```
+
+`output_name` 必须填 `dxgi-info.exe` 或 `sunshine.log` 里的 `device_id`（GUID），不是 `\\.\DISPLAY1`。`capture=ddx` 是因为 WGC 与 Sunshine 服务模式不兼容。`dd_config_revert_delay` 设长一些，避免切换磁贴时分辨率来回闪。
+
+`dd_resolution_option=manual` 不需要 Moonlight 开 "Optimize game settings"（`auto` 才需要）。`dd_refresh_rate_option` 是**独立**开关：默认 `auto` 会把物理屏刷新率改成客户端请求的 FPS，而这台显示器只列出 `1280x720@60Hz`（`WmiMonitorListedSupportedSourceModes` 查不到 30Hz），所以设 `disabled` 保持 60Hz，靠 Moonlight 的 30fps 控制帧率即可；只写 `dd_manual_refresh_rate` 而不设 `dd_refresh_rate_option=manual` 是无效的。
+
+`C:\Program Files\Sunshine\config\apps.json` 里每个实例一条，形状相同、只换 `-v <n>`：
+
+```json
+{
+  "name": "MuMu 0",
+  "detached": [
+    "\"D:\\mumu\\MuMu Player 12\\nx_main\\mumu-cli.exe\" control -v 0 launch",
+    "\"D:\\mumu\\MuMu Player 12\\nx_main\\mumu-cli.exe\" control -v 3 hide_window"
+  ],
+  "prep-cmd": [
+    { "do": "\"D:\\mumu\\MuMu Player 12\\nx_main\\mumu-cli.exe\" control -v 0 show_window",
+      "undo": "\"D:\\mumu\\MuMu Player 12\\nx_main\\mumu-cli.exe\" control -v 3 show_window" },
+    { "do": "\"D:\\mumu\\MuMu Player 12\\nx_main\\mumu-cli.exe\" control -v 0 layout_window -px 0 -py 0 -sw 1280 -sh 720",
+      "undo": "" }
+  ],
+  "wait-all": true,
+  "auto-detach": true,
+  "exit-timeout": 5,
+  "image-path": "desktop.png"
+}
+```
+
+- `launch` 必须放 `detached`：`cmd` 会被 Sunshine 跟踪生命周期，控制器秒退就会结束串流。
+- `prep-cmd` 任一 `do` 失败会直接中止启动，所以里面只放 `show_window` 与 `layout_window`；隐藏"另一个实例"也放 `detached`，因为 `hide_window` 对未启动的实例会返回 `-201 player not running`，放进 `do` 会让整个磁贴启动失败。`MuMu 3` 磁贴把 `detached` 第二条换成 `control -v 0 hide_window`，其余 `-v` 换成 3。
+- **不要把 `hide_window` 放进 `undo`**：`undo` 在应用关闭/会话终止时执行（受 `dd_config_revert_delay` 影响，断开约 10 秒后），会让刚关掉 Moonlight 后桌面上的模拟器窗口凭空消失。
+- 隐藏"另一个实例"放 `detached`，对应的 `undo` 用 `show_window` 把**另一个实例**恢复（`MuMu 3` 磁贴则 `-v 0`），这样退出串流后两个窗口都在桌面。`undo` 失败不影响启动；`show_window` 对未启动的实例返回 `-201`，无害。若窗口已被旧配置藏住，用 `mumu-cli.exe control -v <n> show_window` 找回，实例进程本身没退出。
+- 实例索引查 `mumu-cli.exe info -v all`；`layout_window` 的 `-sw/-sh` 若含标题栏/工具栏导致未铺满，按实测微调或隐藏工具栏。
+
+### 手机端
+
+Moonlight 只保留一条主机记录（按场景改 IP），设置 `720p / 30fps / 2000 Kbps / H.264`，并**保持 "Optimize game settings" 开启**：`dd_resolution_option` 的显示自动化依赖客户端上报 `optimizeGameSettings`，关掉可能静默不切分辨率且日志无报错。开 WireGuard → Moonlight → 点 `MuMu 0` 或 `MuMu 3` 磁贴 → 全屏画面即该实例；退出流后点另一磁贴切换。Safari、8443、自签证书都不再使用。
+
+### 代价与注意
+
+- 串流期间物理屏被改为 1280x720（刷新率保持 60Hz），断开后自动恢复。
+- 整屏抓取，任务栏/通知理论上仍可能入画；靠窗口铺满 + 隐藏其它实例基本消除，不是窗口级隔离。
+- 触摸经 Moonlight → Sunshine → Windows SendInput 注入到前台窗口，不是 ADB 注入，多点触控与 MuMu 按键映射弱于 ws-scrcpy。
+- 切实例要退出流重新点磁贴（几秒），不如网页端 udid 下拉即时。
+- 必须 Session 1 且不能锁屏；**串流期间不要用 Windows App / RDP**（`fSingleSessionPerUser=1`，RDP 登录会接管 console 会话导致 Sunshine 黑屏）；Windows App 只用于改脚本配置。
+- 不要与 ws-scrcpy 同时满码率跑（3Mbps VPS 会堵死）。ws-scrcpy 保留但不开机自启，作为兜底。
+- `C:\Program Files\Sunshine\config` 只有 SYSTEM/Administrators 可写：改完配置需管理员权限重启 `SunshineService` 才生效。
