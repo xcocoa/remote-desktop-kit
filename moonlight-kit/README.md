@@ -73,6 +73,7 @@
 | `move-to-session1.ps1` | 临时修复锁屏 / Session 2 黑屏问题 |
 | `check-status.ps1` | 一键查看 Sunshine 进程、会话、防火墙、网卡和日志尾部 |
 | `sunshine.conf` | Sunshine 手工配置示例；实际以 Web UI 为准 |
+| `restore-mumu-windows.ps1` | 串流结束后恢复全部 MuMu 窗口的全局钩子脚本 |
 
 > 本工具包**不包含安装包二进制、私钥、密码、二维码或 WireGuard 配置文件**。  
 > 安装包由 `download-sunshine.ps1` 下载并校验。
@@ -421,12 +422,15 @@ dd_resolution_option = manual
 dd_manual_resolution = 1280x720
 dd_refresh_rate_option = disabled
 dd_config_revert_on_disconnect = enabled
-dd_config_revert_delay = 10000
+dd_config_revert_delay = 2000
 max_bitrate = 3000
 max_stream_resolution = 1280x720
+
+# Restore every MuMu window after the stream ends (covers all instances).
+global_prep_cmd = [{"do":"","undo":"powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"C:\\Program Files\\Sunshine\\config\\restore-mumu-windows.ps1\""}]
 ```
 
-`output_name` 必须填 `dxgi-info.exe` 或 `sunshine.log` 里的 `device_id`（GUID），不是 `\\.\DISPLAY1`。`capture=ddx` 是因为 WGC 与 Sunshine 服务模式不兼容。`dd_config_revert_delay` 设长一些，避免切换磁贴时分辨率来回闪。
+`output_name` 必须填 `dxgi-info.exe` 或 `sunshine.log` 里的 `device_id`（GUID），不是 `\\.\DISPLAY1`。`capture=ddx` 是因为 WGC 与 Sunshine 服务模式不兼容。`dd_config_revert_delay` 设为 2000（2 秒），断开后很快恢复 2560x1440，配合下面的全局钩子恢复窗口。若短暂断线重连出现分辨率抖动，调回 5000 并把钩子脚本延时改成 7。
 
 `dd_resolution_option=manual` 不需要 Moonlight 开 "Optimize game settings"（`auto` 才需要）。`dd_refresh_rate_option` 是**独立**开关：默认 `auto` 会把物理屏刷新率改成客户端请求的 FPS，而这台显示器只列出 `1280x720@60Hz`（`WmiMonitorListedSupportedSourceModes` 查不到 30Hz），所以设 `disabled` 保持 60Hz，靠 Moonlight 的 30fps 控制帧率即可；只写 `dd_manual_refresh_rate` 而不设 `dd_refresh_rate_option=manual` 是无效的。
 
@@ -454,9 +458,29 @@ max_stream_resolution = 1280x720
 
 - `launch` 必须放 `detached`：`cmd` 会被 Sunshine 跟踪生命周期，控制器秒退就会结束串流。
 - `prep-cmd` 任一 `do` 失败会直接中止启动，所以里面只放 `show_window` 与 `layout_window`；隐藏"另一个实例"也放 `detached`，因为 `hide_window` 对未启动的实例会返回 `-201 player not running`，放进 `do` 会让整个磁贴启动失败。`MuMu 3` 磁贴把 `detached` 第二条换成 `control -v 0 hide_window`，其余 `-v` 换成 3。
-- **不要把 `hide_window` 放进 `undo`**：`undo` 在应用关闭/会话终止时执行（受 `dd_config_revert_delay` 影响，断开约 10 秒后），会让刚关掉 Moonlight 后桌面上的模拟器窗口凭空消失。
+- **不要把 `hide_window` 放进 `undo`**：`undo` 在应用关闭/会话终止时执行（受 `dd_config_revert_delay` 影响，断开约 2 秒后），会让刚关掉 Moonlight 后桌面上的模拟器窗口凭空消失。
 - 隐藏"另一个实例"放 `detached`，对应的 `undo` 用 `show_window` 把**另一个实例**恢复（`MuMu 3` 磁贴则 `-v 0`），这样退出串流后两个窗口都在桌面。`undo` 失败不影响启动；`show_window` 对未启动的实例返回 `-201`，无害。若窗口已被旧配置藏住，用 `mumu-cli.exe control -v <n> show_window` 找回，实例进程本身没退出。
 - 实例索引查 `mumu-cli.exe info -v all`；`layout_window` 的 `-sw/-sh` 若含标题栏/工具栏导致未铺满，按实测微调或隐藏工具栏。
+
+### 串流结束后自动恢复全部窗口
+
+分辨率 `2560x1440 → 1280x720 → 2560x1440` 的切换会让 Windows 重排窗口。实测出现过退出串流后某个模拟器窗口没恢复：进程还在、`mumu-cli.exe info -v all` 里 `main_wnd` 也在，但 `MainWindowHandle=0`，用 `mumu-cli.exe control -v <n> show_window` 才能找回。原来的 `apps.json` 的 `undo` 只做 0↔3 互切，漏掉其它实例。
+
+`sunshine.conf` 的 `global_prep_cmd` 是全局预备命令，`do` 留空会被跳过，`undo` 在应用终止时执行，对所有磁贴生效。把 `restore-mumu-windows.ps1` 放到 `C:\Program Files\Sunshine\config\` 并挂到 `undo`：
+
+```powershell
+param([int]$DelaySeconds = 4)
+
+# Sunshine restores the original display mode dd_config_revert_delay (2s)
+# after disconnect. Wait for that before restoring MuMu windows.
+Start-Sleep -Seconds $DelaySeconds
+& 'D:\mumu\MuMu Player 12\nx_main\mumu-cli.exe' control -v all show_window
+```
+
+- `-v all` 覆盖全部实例，不再依赖磁贴两两互切。
+- 延时 4 秒 > `dd_config_revert_delay` 2 秒，保证在分辨率恢复**之后**才显示窗口，否则会被二次重排弄丢。
+- `undo` 是同步等待的，下次启动磁贴会多等约 4 秒；且 `undo` 在应用终止时才跑，可能滞后到下次启动磁贴，断开后不会立刻恢复。
+- 改完需管理员权限重启 `SunshineService` 才生效。
 
 ### 手机端
 
